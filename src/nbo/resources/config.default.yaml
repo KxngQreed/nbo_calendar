@@ -1,0 +1,61 @@
+# Live In NBO settings
+# ---------------------------------------------------------------
+# Everyday settings that anyone on the team can edit.
+# Private keys do NOT go here: they live in the .env file, created by `nbo setup`.
+# After editing, run `nbo doctor` to check everything is still valid.
+
+timezone: Africa/Nairobi
+
+# When the pipeline runs automatically (used from Phase 5).
+schedule:
+  days: [mon, thu]   # mon, tue, wed, thu, fri, sat, sun
+  time: "06:00"      # 24-hour clock, Nairobi time
+
+ai:
+  model: claude-sonnet-5-5       # the Claude model used to read events
+  monthly_budget_usd: 18         # AI calls stop when this month's spend reaches this
+  confidence_threshold: 0.75     # below this, events are marked "Needs review"
+
+pipeline:
+  workers: 2                     # how many leads are processed at the same time
+  max_attempts: 3                # after this many failures a lead waits for `nbo retry`
+  request_timeout_seconds: 30
+  max_download_mb: 20
+
+# Which plugins are switched on. Adding a plugin = adding its name to a list.
+# See docs/ADDING_A_PLUGIN.md. Run `nbo doctor` to see every available plugin.
+plugins:
+  sources: []
+  extractors: []
+  sinks: [jsonl]
+  renderers: []
+  notifiers: [console]
+
+# Notion: the name of the column in YOUR database for each piece of event information.
+# Change the right-hand side if your column is named differently.
+notion:
+  api_version: "2022-06-28"
+  columns:
+    title: Name
+    date: Date
+    start: Start date and time
+    end: End date and time
+    organizer: Organizer
+    lineup: Lineup
+    media: Media
+    source_link: Source Link
+    ticket_links: Ticket links
+    starting_price: Starting Ticket Price
+    about: About
+    # Columns the pipeline adds (setup will offer to create them):
+    venue: Venue
+    area: Area
+    category: Category
+    status: Status
+    confidence: Confidence
+    event_id: Event ID
+    platform: Platform
+
+# Websites and RSS feeds to check for events (used from Phase 2).
+rss_feeds: []
+websites: []

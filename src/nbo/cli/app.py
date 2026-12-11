@@ -1,0 +1,143 @@
+"""The `nbo` command. With no arguments it opens a simple numbered menu."""
+
+from __future__ import annotations
+
+import sys
+from collections.abc import Callable
+
+import typer
+from loguru import logger
+from rich.prompt import Prompt
+
+from nbo import __version__
+from nbo.cli import ui
+from nbo.cli.doctor import run_doctor
+from nbo.cli.setup_wizard import run_setup
+from nbo.cli.status import run_status
+from nbo.core.errors import NboError
+from nbo.core.paths import get_paths
+from nbo.utils.logging import current_log_file, setup_logging
+
+app = typer.Typer(
+    add_completion=False,
+    pretty_exceptions_enable=False,  # users never see tracebacks; they go to the log file
+    rich_markup_mode="rich",
+    help="Live In NBO: collect, organise and share Nairobi events. Run [bold]nbo[/] for the menu.",
+)
+
+
+@app.callback(invoke_without_command=True)
+def _root(
+    ctx: typer.Context,
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Show detailed progress."),
+) -> None:
+    if ctx.invoked_subcommand is None:
+        run_menu()
+
+
+@app.command()
+def setup() -> None:
+    """Connect the AI, Telegram and Notion, step by step."""
+    run_setup()
+
+
+@app.command()
+def doctor(
+    offline: bool = typer.Option(False, "--offline", help="Skip the internet checks."),
+) -> None:
+    """Check that everything is set up correctly, and show how to fix problems."""
+    if not run_doctor(online=not offline):
+        raise typer.Exit(1)
+
+
+@app.command()
+def status() -> None:
+    """Show the queue, recent runs, the schedule and AI spending."""
+    run_status()
+
+
+@app.command()
+def version() -> None:
+    """Show the version number."""
+    ui.console.print(f"Live In NBO {__version__}")
+
+
+# ── menu ──────────────────────────────────────────────────────────────────────
+
+MenuItem = tuple[str, str, Callable[[], object]]
+
+MENU: list[MenuItem] = [
+    ("1", "Set up or change keys", run_setup),
+    ("2", "Health check", lambda: run_doctor(online=True)),
+    ("3", "Status", run_status),
+]
+
+COMING_SOON = ["Add links", "Run the pipeline", "Review events", "Graphics and digest"]
+
+
+def run_menu() -> None:
+    while True:
+        ui.console.clear()
+        ui.banner()
+        ui.console.print()
+        for key, label, _ in MENU:
+            ui.console.print(f"  [bold {ui.ACCENT}]{key}[/]  {label}")
+        ui.console.print(f"  [bold {ui.ACCENT}]0[/]  Exit")
+        ui.console.print(f"\n  [dim]Coming in the next updates: {', '.join(COMING_SOON)}[/]\n")
+        choice = Prompt.ask("  Choose a number", choices=[k for k, *_ in MENU] + ["0"],
+                            show_choices=False)
+        if choice == "0":
+            return
+        action = next(item[2] for item in MENU if item[0] == choice)
+        ui.console.clear()
+        try:
+            action()
+        except NboError as exc:
+            _show_error(exc)
+        except (KeyboardInterrupt, EOFError):
+            ui.console.print("\n  [dim]Stopped.[/]")
+        except Exception:
+            _show_unexpected()
+        Prompt.ask("\n  Press Enter to go back to the menu", default="", show_default=False)
+
+
+# ── error handling ────────────────────────────────────────────────────────────
+
+
+def _show_error(exc: NboError) -> None:
+    logger.warning("{}: {}", type(exc).__name__, exc.message)
+    ui.error_panel(exc.message, exc.hint)
+
+
+def _show_unexpected() -> None:
+    logger.exception("Unexpected error")
+    ui.error_panel(
+        "Something unexpected went wrong.",
+        "Run `nbo doctor`. If the problem continues, send the log file to the maintainer.",
+        current_log_file(),
+    )
+
+
+def main() -> None:
+    """Entry point for the `nbo` command."""
+    verbose = any(arg in {"-v", "--verbose"} for arg in sys.argv[1:])
+    try:
+        setup_logging(get_paths().logs_dir, "cli", "INFO" if verbose else "WARNING")
+    except OSError:
+        logger.remove()  # can't write logs (e.g. read-only folder): carry on without them
+    logger.debug("nbo {} started: {}", __version__, sys.argv[1:])
+    try:
+        app()
+    except NboError as exc:
+        _show_error(exc)
+        sys.exit(1)
+    except (KeyboardInterrupt, EOFError):
+        ui.console.print("\n[dim]Stopped.[/]")
+        sys.exit(130)
+    except Exception:
+        _show_unexpected()
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
