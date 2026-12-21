@@ -200,7 +200,7 @@ EXPECTED_TYPES: dict[str, tuple[str, ...]] = {
     "media": ("files",),
     "source_link": ("url", "rich_text"),
     "ticket_links": ("url", "rich_text"),
-    "starting_price": ("number",),
+    "starting_price": ("number", "rich_text"),
     "about": ("rich_text",),
     "venue": ("rich_text", "select"),
     "area": ("select", "multi_select", "rich_text"),
@@ -214,6 +214,9 @@ EXPECTED_TYPES: dict[str, tuple[str, ...]] = {
 #: Columns the pipeline adds itself (Phase 4). Missing ones are expected, not errors.
 PIPELINE_COLUMNS = {"venue", "area", "category", "status", "confidence", "event_id", "platform"}
 
+#: Columns that are nice to have but not needed: the Date column can hold start and end times.
+OPTIONAL_COLUMNS = {"start", "end"}
+
 TYPE_LABELS = {
     "title": "Title", "date": "Date", "rich_text": "Text", "select": "Select",
     "multi_select": "Multi-select", "files": "Files & media", "url": "URL",
@@ -226,6 +229,7 @@ class ColumnState(StrEnum):
     WRONG_TYPE = "wrong_type"
     MISSING = "missing"
     TO_ADD = "to_add"
+    OPTIONAL = "optional"
 
 
 @dataclass
@@ -345,7 +349,12 @@ def compare_columns(schema: NotionSchema, columns: dict[str, str]) -> ColumnRepo
                 suggestion = titles[0] if titles else None
             else:
                 suggestion = _suggest(field_name, column, unused)
-            state = ColumnState.TO_ADD if field_name in PIPELINE_COLUMNS else ColumnState.MISSING
+            if field_name in PIPELINE_COLUMNS:
+                state = ColumnState.TO_ADD
+            elif field_name in OPTIONAL_COLUMNS:
+                state = ColumnState.OPTIONAL
+            else:
+                state = ColumnState.MISSING
             if suggestion:
                 kind = unused.pop(suggestion)
                 note = f"Did you mean “{suggestion}” ({label(kind)})?"
@@ -354,6 +363,8 @@ def compare_columns(schema: NotionSchema, columns: dict[str, str]) -> ColumnRepo
                     note += f" It would need to be {options}."
             elif state is ColumnState.TO_ADD:
                 note = "Will be added in a later update"
+            elif state is ColumnState.OPTIONAL:
+                note = "Not needed: the Date column holds start and end times"
             else:
                 note = "Not found in your database"
             report.rows.append(ColumnCheck(field_name, column, state, None, expected, note,
@@ -368,6 +379,8 @@ def compare_columns(schema: NotionSchema, columns: dict[str, str]) -> ColumnRepo
             note = ""
             if field_name == "ticket_links" and actual == "url":
                 note = "Holds one link; use Text to store several."
+            elif field_name == "starting_price" and actual == "rich_text":
+                note = "Text works (e.g. “KES 1,000”); Number would allow sorting by price."
             report.rows.append(ColumnCheck(field_name, column, ColumnState.OK, actual, expected,
                                            note))
     report.unused = unused

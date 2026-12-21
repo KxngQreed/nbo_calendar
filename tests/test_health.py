@@ -35,9 +35,34 @@ def test_title_column_with_another_name_is_detected() -> None:
 
 
 def test_wrong_type_is_reported_with_fix() -> None:
-    row = by_field(report_for(TEAM_COLUMNS))["starting_price"]
+    columns = {**TEAM_COLUMNS, "Lineup": "checkbox"}
+    row = by_field(report_for(columns))["lineup"]
     assert row.state is ColumnState.WRONG_TYPE
-    assert "Number" in row.note
+    assert "Multi-select or Text" in row.note
+
+
+def test_price_as_text_is_accepted_with_a_tip() -> None:
+    row = by_field(report_for(TEAM_COLUMNS))["starting_price"]
+    assert row.state is ColumnState.OK and "Number" in row.note
+
+
+# The team's real database, as reported by `nbo columns`.
+REAL_DATABASE = {
+    "Name": "title", "Date": "date", "Organizer": "rich_text", "Media": "files",
+    "Line up": "rich_text", "URL": "url", "Price": "rich_text", "Location": "rich_text",
+    "Time": "rich_text", "Reel link": "url",
+}
+
+
+def test_real_database_needs_only_about_and_ticket_links() -> None:
+    report = report_for(REAL_DATABASE)
+    columns = dict(DEFAULT_COLUMNS)
+    columns.update(report.suggestions)
+    report = compare_columns(NotionSchema("Nairobi Events", REAL_DATABASE), columns)
+    assert {row.field for row in report.problems} == {"about", "ticket_links"}
+    rows = by_field(report)
+    assert rows["start"].state is ColumnState.OPTIONAL
+    assert rows["end"].state is ColumnState.OPTIONAL
 
 
 def test_pipeline_columns_are_to_add_not_errors() -> None:
@@ -45,7 +70,7 @@ def test_pipeline_columns_are_to_add_not_errors() -> None:
     rows = by_field(report)
     for field in ("venue", "area", "category", "status", "confidence", "event_id", "platform"):
         assert rows[field].state is ColumnState.TO_ADD
-    assert {row.field for row in report.problems} == {"title", "starting_price"}
+    assert {row.field for row in report.problems} == {"title"}
 
 
 def test_single_url_ticket_column_gets_a_note() -> None:
@@ -114,8 +139,8 @@ def test_a_column_is_never_suggested_twice() -> None:
 
 
 def test_wrong_type_suggestion_says_so() -> None:
-    row = by_field(report_for({"Name": "title", "Ticket Price": "rich_text"}))["starting_price"]
-    assert row.suggestion == "Ticket Price" and "would need to be Number" in row.note
+    row = by_field(report_for({"Name": "title", "Line up": "checkbox"}))["lineup"]
+    assert row.suggestion == "Line up" and "would need to be Multi-select or Text" in row.note
 
 
 def test_unrelated_names_are_not_guessed() -> None:

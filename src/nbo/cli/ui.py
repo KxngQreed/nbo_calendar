@@ -105,6 +105,7 @@ def columns_table(report: ColumnReport) -> Table:
         ColumnState.WRONG_TYPE: "[yellow]wrong type[/]",
         ColumnState.MISSING: "[red]missing[/]",
         ColumnState.TO_ADD: "[cyan]to add[/]",
+        ColumnState.OPTIONAL: "[dim]optional[/]",
     }
     for row in report.rows:
         table.add_row(
