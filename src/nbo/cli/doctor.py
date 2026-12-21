@@ -20,8 +20,9 @@ def run_doctor(online: bool = True) -> bool:
     if report is not None:
         ui.console.print()
         ui.console.print(ui.columns_table(report))
-        if report.detected_title_column:
-            ui.hint(f"Run `nbo setup` to use “{report.detected_title_column}” as the event name.")
+        ui.unused_columns(report)
+        if report.suggestions:
+            ui.hint("Run `nbo columns` to use the suggested matches.")
 
     failed = [r for r in results if r.status is Status.FAIL]
     warnings = [r for r in results if r.status is Status.WARN]

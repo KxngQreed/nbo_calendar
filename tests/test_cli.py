@@ -81,3 +81,44 @@ def test_set_config_column_keeps_comments(paths: Paths) -> None:
     assert "# Live In NBO settings" in text
     assert load_config(paths).notion.columns["title"] == "Event"
     assert load_config(paths).ai.model == "claude-sonnet-5-5"
+
+
+def test_set_config_column_quotes_awkward_names(paths: Paths) -> None:
+    set_config_column(paths.config_file, "starting_price", "Price: KES")
+    set_config_column(paths.config_file, "about", "#Notes")
+    set_config_column(paths.config_file, "start", "Start Date & Time")
+    columns = load_config(paths).notion.columns
+    assert columns["starting_price"] == "Price: KES"
+    assert columns["about"] == "#Notes"
+    assert columns["start"] == "Start Date & Time"
+
+
+def test_set_config_column_adds_a_missing_line(paths: Paths) -> None:
+    text = paths.config_file.read_text(encoding="utf-8").replace("    venue: Venue\n", "")
+    paths.config_file.write_text(text, encoding="utf-8")
+    assert set_config_column(paths.config_file, "venue", "Place")
+    assert load_config(paths).notion.columns["venue"] == "Place"
+
+
+def test_columns_command_applies_suggestions(
+    paths: Paths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from nbo.cli import setup_wizard
+    from nbo.utils.services import NotionSchema
+
+    paths.env_file.write_text("NOTION_API_KEY=secret_x\nNOTION_DATABASE_ID=db\n",
+                              encoding="utf-8")
+    schema = NotionSchema("Nairobi Events", {
+        "Name": "title", "Date": "date", "Organizer": "rich_text", "Media": "files",
+        "Start Date & Time": "date", "End Date & Time": "date", "Line up": "rich_text",
+        "Source link": "url", "Ticket Links": "url", "Starting Ticket Price": "number",
+        "Description": "rich_text",
+    })
+    monkeypatch.setattr(setup_wizard.NotionAPI, "database_schema", lambda self, _id: schema)
+    result = runner.invoke(cli_app.app, ["columns"], input="y\n")
+    assert result.exit_code == 0, result.output
+    assert "Use these matches?" in result.output
+    assert "Your Notion columns are ready." in result.output
+    columns = load_config(paths).notion.columns
+    assert columns["lineup"] == "Line up" and columns["about"] == "Description"
+    assert columns["source_link"] == "Source link"

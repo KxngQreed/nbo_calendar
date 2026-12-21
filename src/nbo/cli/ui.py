@@ -117,6 +117,14 @@ def columns_table(report: ColumnReport) -> Table:
     return table
 
 
+def unused_columns(report: ColumnReport) -> None:
+    """List the database columns that weren't matched to anything, so typos are easy to spot."""
+    if not report.unused:
+        return
+    names = ", ".join(f"“{name}” ({label(kind)})" for name, kind in report.unused.items())
+    console.print(f"  [dim]Other columns in your database: {names}[/]")
+
+
 def error_panel(message: str, fix: str | None = None, log_file: Path | None = None) -> None:
     body = Text(message)
     if fix:

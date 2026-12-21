@@ -6,6 +6,7 @@ halfway keeps the progress. Re-running it lets you keep or replace each value.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from collections.abc import Callable
@@ -45,11 +46,22 @@ def save_env(paths: Paths, key: str, value: str) -> None:
     os.environ.pop(key, None)  # let the saved value win when settings are reloaded
 
 
+def _yaml_value(text: str) -> str:
+    """Quote a column name when YAML would otherwise misread it (e.g. 'Price: KES', '#1')."""
+    if re.fullmatch(r"[A-Za-z][A-Za-z0-9 _.()/-]*[A-Za-z0-9.)]|[A-Za-z]", text):
+        return text
+    return json.dumps(text, ensure_ascii=False)
+
+
 def set_config_column(config_file: Path, field: str, column: str) -> bool:
-    """Change one `notion → columns` entry in config.yaml, keeping comments and layout."""
+    """Set one `notion → columns` entry in config.yaml, keeping comments and layout."""
     text = config_file.read_text(encoding="utf-8")
+    value = _yaml_value(column)
     pattern = re.compile(rf"^(    {re.escape(field)}:[ \t]*).*$", re.MULTILINE)
-    new_text, count = pattern.subn(lambda m: m.group(1) + column, text, count=1)
+    new_text, count = pattern.subn(lambda m: m.group(1) + value, text, count=1)
+    if not count:  # the line isn't there yet: add it under `columns:`
+        new_text, count = re.subn(r"^(  columns:[ \t]*)$", rf"\1\n    {field}: {value}",
+                                  text, count=1, flags=re.MULTILINE)
     if count:
         config_file.write_text(new_text, encoding="utf-8")
     return bool(count)
@@ -247,31 +259,60 @@ def step_notion_database(paths: Paths, settings: Settings, key: str | None) -> s
     return database_id
 
 
-def review_columns(paths: Paths) -> None:
+def review_columns(paths: Paths) -> bool:
+    """Show how config.yaml matches the Notion columns and offer the suggested matches.
+
+    Returns True if no required column is missing or has the wrong type.
+    """
     settings = Settings.load(paths)
     if settings.secrets.missing("notion_api_key", "notion_database_id"):
-        return
+        ui.warn("Connect Notion first (run `nbo setup`).")
+        return False
     ui.heading("Notion columns")
     try:
-        schema = NotionAPI(
-            settings.secrets.get("notion_api_key") or "", settings.config.notion.api_version
-        ).database_schema(settings.secrets.get("notion_database_id") or "")
+        with ui.console.status("  Reading your Notion database…", spinner="dots"):
+            schema = NotionAPI(
+                settings.secrets.get("notion_api_key") or "", settings.config.notion.api_version
+            ).database_schema(settings.secrets.get("notion_database_id") or "")
     except NboError as exc:
         ui.fail(exc.message)
-        return
+        if exc.hint:
+            ui.hint(exc.hint)
+        return False
     report = compare_columns(schema, settings.config.notion.columns)
-    detected = report.detected_title_column
-    if detected:
-        use_it = Confirm.ask(f"  Your event name column is “{detected}”. Use it?", default=True)
-        if use_it:
-            set_config_column(paths.config_file, "title", detected)
+
+    if report.suggestions:
+        ui.console.print("  These look like the same columns under a different name:\n")
+        for field, column in report.suggestions.items():
+            kind = ui.label(schema.properties.get(column))
+            ui.console.print(f"    {ui.FIELD_LABELS.get(field, field):<16} → “{column}” "
+                             f"[dim]({kind})[/]")
+        ui.console.print()
+        if Confirm.ask("  Use these matches?", default=True):
+            for field, column in report.suggestions.items():
+                set_config_column(paths.config_file, field, column)
+            ui.ok("Saved in config.yaml")
             settings = Settings.load(paths)
             report = compare_columns(schema, settings.config.notion.columns)
+
     ui.console.print(ui.columns_table(report))
+    ui.unused_columns(report)
     if report.problems:
-        ui.hint("Fix the columns marked missing or wrong type in Notion, or change the column "
-                "names under `notion → columns` in config.yaml.")
-    ui.hint("Columns marked “to add” are created automatically in a later update.")
+        ui.hint("For each column marked missing or wrong type: add it in Notion (or fix its "
+                "type), or put your column's exact name under `notion → columns` in "
+                "config.yaml. Then run `nbo columns` again.")
+    if any(row.state.value == "to_add" for row in report.rows):
+        ui.hint("Columns marked “to add” are created automatically in a later update.")
+    return not report.problems
+
+
+def run_columns() -> None:
+    """`nbo columns`: check the Notion columns without going through the whole setup."""
+    ui.banner("Notion columns")
+    paths = get_paths()
+    if review_columns(paths):
+        ui.console.print()
+        ui.ok("Your Notion columns are ready.")
 
 
 # ── wizard ────────────────────────────────────────────────────────────────────
@@ -308,8 +349,12 @@ def run_setup() -> None:
         results, _ = run_all(Settings.load(paths))
     ui.console.print(ui.checks_table(results))
     ui.console.print()
-    if any(result.status.value == "fail" for result in results):
+    statuses = {result.status.value for result in results}
+    if "fail" in statuses:
         ui.warn("Setup is saved, but some items still need attention (see above).")
         ui.hint("Fix them and run `nbo setup` or `nbo doctor` again.")
+    elif "warn" in statuses:
+        ui.warn("Setup is saved and working, with a few things worth fixing (marked ! above).")
+        ui.hint("For Notion columns, run `nbo columns` after making changes.")
     else:
         ui.ok("[bold]You're all set.[/]")

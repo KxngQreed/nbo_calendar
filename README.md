@@ -6,7 +6,7 @@ Live In NBO gathers event announcements from Telegram, social media, websites, R
 reads them (even the text inside images and videos), files them into a shared Notion calendar, and
 prepares ready-to-post graphics for Instagram, newsletters and more. It covers the whole scene, mainstream and underground.
 
-> Status: in development (Phase 1 of 7). Available now: `nbo setup`, `nbo doctor`, `nbo status`.
+> Status: in development (Phase 1 of 7). Available now: `nbo setup`, `nbo doctor`, `nbo status`, `nbo columns`.
 > The other commands below arrive in the next updates. Built for Nairobi, designed to grow to more cities.
 
 ---
@@ -118,6 +118,7 @@ Live In NBO fills in your existing columns: **Date** (the calendar uses this), *
 | Process everything now | `nbo run` |
 | Preview without changing anything | `nbo run --dry-run` |
 | See what's happening | `nbo status` |
+| Check my Notion columns match | `nbo columns` |
 | Check uncertain events | `nbo review` |
 | Retry things that failed | `nbo retry` |
 | See this weekend's events | `nbo events --this-weekend` |

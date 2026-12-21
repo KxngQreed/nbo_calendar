@@ -12,7 +12,7 @@ from rich.prompt import Prompt
 from nbo import __version__
 from nbo.cli import ui
 from nbo.cli.doctor import run_doctor
-from nbo.cli.setup_wizard import run_setup
+from nbo.cli.setup_wizard import run_columns, run_setup
 from nbo.cli.status import run_status
 from nbo.core.errors import NboError
 from nbo.core.paths import get_paths
@@ -51,6 +51,12 @@ def doctor(
 
 
 @app.command()
+def columns() -> None:
+    """Check how your Notion columns match, and accept suggested matches."""
+    run_columns()
+
+
+@app.command()
 def status() -> None:
     """Show the queue, recent runs, the schedule and AI spending."""
     run_status()
@@ -70,6 +76,7 @@ MENU: list[MenuItem] = [
     ("1", "Set up or change keys", run_setup),
     ("2", "Health check", lambda: run_doctor(online=True)),
     ("3", "Status", run_status),
+    ("4", "Check Notion columns", run_columns),
 ]
 
 COMING_SOON = ["Add links", "Run the pipeline", "Review events", "Graphics and digest"]

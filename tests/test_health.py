@@ -67,3 +67,65 @@ def test_bad_plugin_name_fails_the_plugin_check(settings: Settings) -> None:
     results, _ = run_all(settings, online=False)
     plugin = next(result for result in results if result.name == "Plugins")
     assert plugin.status is Status.FAIL and "notoin" in plugin.detail
+
+
+# ── suggested matches ─────────────────────────────────────────────────────────
+
+# Near-miss names, like a real database that grew over time.
+NEAR_MISS = {
+    "Name": "title",
+    "Date": "date",
+    "Organizer": "rich_text",
+    "Media": "files",
+    "Start Date & Time": "date",      # different case and "&"
+    "End date/time": "date",          # different punctuation
+    "Line up": "rich_text",           # common alternative spelling
+    "Reel link": "url",               # name from the old prototype
+    "Tickets": "url",
+    "Ticket Price": "number",
+    "Description": "rich_text",
+    "Location": "rich_text",
+    "Notes to self": "rich_text",     # unrelated: must not be matched
+}
+
+
+def test_near_miss_names_are_suggested() -> None:
+    report = report_for(NEAR_MISS)
+    assert report.suggestions == {
+        "start": "Start Date & Time",
+        "end": "End date/time",
+        "lineup": "Line up",
+        "source_link": "Reel link",
+        "ticket_links": "Tickets",
+        "starting_price": "Ticket Price",
+        "about": "Description",
+        "area": "Location",
+    }
+    assert "Did you mean “Description”" in by_field(report)["about"].note
+
+
+def test_unmatched_columns_are_listed() -> None:
+    assert report_for(NEAR_MISS).unused == {"Notes to self": "rich_text"}
+
+
+def test_a_column_is_never_suggested_twice() -> None:
+    report = report_for({"Name": "title", "Date": "date", "Price": "number"})
+    assert list(report.suggestions.values()).count("Price") == 1
+
+
+def test_wrong_type_suggestion_says_so() -> None:
+    row = by_field(report_for({"Name": "title", "Ticket Price": "rich_text"}))["starting_price"]
+    assert row.suggestion == "Ticket Price" and "would need to be Number" in row.note
+
+
+def test_unrelated_names_are_not_guessed() -> None:
+    report = report_for({"Name": "title", "Mood": "select", "Budget": "number"})
+    assert "starting_price" not in report.suggestions
+    assert by_field(report)["about"].note == "Not found in your database"
+
+
+def test_accepting_suggestions_clears_the_problems() -> None:
+    columns = dict(DEFAULT_COLUMNS)
+    columns.update(report_for(NEAR_MISS).suggestions)
+    report = compare_columns(NotionSchema("Events", NEAR_MISS), columns)
+    assert report.problems == [] and report.suggestions == {}
