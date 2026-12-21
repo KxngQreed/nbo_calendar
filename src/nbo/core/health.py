@@ -177,6 +177,26 @@ def check_telegram_group(settings: Settings) -> CheckResult:
     return _guard(name, run)
 
 
+def check_listener(settings: Settings) -> CheckResult:
+    name = "Telegram listener"
+    if settings.secrets.missing("telegram_bot_token", "telegram_group_id"):
+        return CheckResult(name, Status.SKIP, "Needs the Telegram bot and group first")
+
+    def run() -> CheckResult:
+        from nbo.listener import control
+
+        listener = control.state(settings)
+        if not listener.running:
+            return CheckResult(name, Status.WARN, "Not running, so bot messages aren't saved",
+                               "Run `nbo listener start`.")
+        if listener.stale:
+            return CheckResult(name, Status.WARN, "Running, but not reaching Telegram",
+                               "Check the internet, or run `nbo listener restart`.")
+        return CheckResult(name, Status.OK, "Running")
+
+    return _guard(name, run)
+
+
 def fetch_notion_schema(settings: Settings) -> NotionSchema:
     settings.secrets.require("notion_api_key", "notion_database_id")
     api = NotionAPI(
@@ -422,6 +442,7 @@ def run_all(
         check_plugins(settings),
     ]
     results += plugin_checks(settings)
+    results.append(check_listener(settings))
     report = None
     if online:
         internet = check_internet()

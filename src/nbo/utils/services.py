@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import anthropic
@@ -24,24 +25,43 @@ class ModelNotFoundError(ServiceError):
     """The API key works, but the configured model name doesn't exist."""
 
 
+class TelegramNetworkError(ServiceError):
+    """Telegram couldn't be reached (no internet, timeout). Worth retrying later."""
+
+
+class TelegramAuthError(ServiceError):
+    """The bot token was rejected. Retrying won't help."""
+
+
+class TelegramConflictError(ServiceError):
+    """Another program (or a webhook) is already receiving this bot's messages."""
+
+
+class FileTooLargeError(ServiceError):
+    """A file is bigger than the download limit."""
+
+
 class TelegramAPI:
+    BASE = "https://api.telegram.org"
+
     def __init__(self, token: str, timeout: float = 30) -> None:
         self._token = token
         self._timeout = timeout
 
-    def call(self, method: str, **params: Any) -> Any:
-        url = f"https://api.telegram.org/bot{self._token}/{method}"
+    def call(self, method: str, *, http_timeout: float | None = None, **params: Any) -> Any:
+        """Call a Bot API method. `http_timeout` overrides the default (for long polling)."""
+        url = f"{self.BASE}/bot{self._token}/{method}"
         try:
-            response = httpx.post(url, json=params, timeout=self._timeout)
+            response = httpx.post(url, json=params, timeout=http_timeout or self._timeout)
         except httpx.HTTPError as exc:
             logger.warning("Telegram {} failed: {}", method, mask(exc))
-            raise ServiceError(
+            raise TelegramNetworkError(
                 "Couldn't reach Telegram.", hint="Check the internet connection and try again."
             ) from None
         try:
             data = response.json()
         except ValueError:
-            raise ServiceError(
+            raise TelegramNetworkError(
                 f"Telegram sent an unexpected reply (HTTP {response.status_code})."
             ) from None
         if not data.get("ok"):
@@ -49,17 +69,47 @@ class TelegramAPI:
             description = mask(data.get("description", "unknown error"))
             logger.warning("Telegram {} error {}: {}", method, code, description)
             if code == 401:
-                raise ServiceError(
+                raise TelegramAuthError(
                     "Telegram rejected the bot token.",
                     hint="Copy the token again from @BotFather (/mybots → your bot → API Token).",
                 )
             if code == 409:
-                raise ServiceError(
+                raise TelegramConflictError(
                     "Another program is already receiving this bot's messages.",
                     hint="Stop the other program (or remove its webhook), then try again.",
                 )
+            if code == 429 or (isinstance(code, int) and code >= 500):
+                raise TelegramNetworkError("Telegram is busy right now.",
+                                           hint="It will be retried automatically.")
             raise ServiceError(f"Telegram said: {description}")
         return data["result"]
+
+    def download_file(self, file_id: str, destination: Path, max_bytes: int) -> Path:
+        """Download a file someone sent the bot. Bots can only fetch files up to 20 MB."""
+        info = self.call("getFile", file_id=file_id)
+        size = info.get("file_size") or 0
+        if size > max_bytes or "file_path" not in info:
+            raise FileTooLargeError(f"The file is too big to download ({size / 1e6:.0f} MB).")
+        url = f"{self.BASE}/file/bot{self._token}/{info['file_path']}"
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        partial = destination.with_name(destination.name + ".part")
+        try:
+            with httpx.stream("GET", url, timeout=max(self._timeout, 60)) as response:
+                response.raise_for_status()
+                written = 0
+                with partial.open("wb") as handle:
+                    for chunk in response.iter_bytes():
+                        written += len(chunk)
+                        if written > max_bytes:
+                            raise FileTooLargeError("The file is too big to download.")
+                        handle.write(chunk)
+            partial.replace(destination)
+        except httpx.HTTPError as exc:
+            logger.warning("Telegram file download failed: {}", mask(exc))
+            raise ServiceError("Couldn't download the file from Telegram.") from None
+        finally:
+            partial.unlink(missing_ok=True)
+        return destination
 
 
 @dataclass

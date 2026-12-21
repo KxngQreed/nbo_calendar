@@ -7,15 +7,14 @@ halfway keeps the progress. Re-running it lets you keep or replace each value.
 from __future__ import annotations
 
 import json
-import os
 import re
 from collections.abc import Callable
 from pathlib import Path
 
-from dotenv import set_key
 from rich.prompt import Confirm, IntPrompt, Prompt
 
 from nbo.cli import ui
+from nbo.core.envfile import save_env
 from nbo.core.errors import NboError
 from nbo.core.health import compare_columns, run_all
 from nbo.core.paths import Paths, get_paths
@@ -28,22 +27,6 @@ from nbo.utils.services import (
     find_group_chats,
     parse_notion_id,
 )
-
-ENV_HEADER = (
-    "# Live In NBO private keys. Created by `nbo setup`.\n"
-    "# Never share this file or upload it anywhere.\n"
-)
-
-
-def save_env(paths: Paths, key: str, value: str) -> None:
-    """Write one value to .env, creating the file (readable only by you) if needed."""
-    env_file = paths.env_file
-    if not env_file.exists():
-        env_file.write_text(ENV_HEADER, encoding="utf-8")
-        if os.name != "nt":
-            env_file.chmod(0o600)
-    set_key(str(env_file), key, value, quote_mode="always")
-    os.environ.pop(key, None)  # let the saved value win when settings are reloaded
 
 
 def _yaml_value(text: str) -> str:

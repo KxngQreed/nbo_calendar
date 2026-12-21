@@ -52,6 +52,20 @@ plugins:
 
 **3. Check it:** run `nbo doctor`. A typo in the name shows up there, along with the list of available plugins.
 
+
+## Writing a source
+
+Sources find leads (links, text, files) for the queue. See `plugins/sources/rss.py` and `web.py`.
+
+- Yield `RawLead`s; `nbo collect` queues them and skips any it has seen before.
+- Pass links through `clean_urls()` (from `nbo.core.ingest`) so the same post shared in different
+  ways is recognised as a repeat.
+- When one feed or page fails, add a plain-English note to `self.problems` and carry on. Don't
+  raise: one broken website shouldn't stop the others. (If a source does crash, `nbo collect`
+  logs it and moves on to the next source.)
+- In a dry run (`self.ctx.dry_run`), don't save anything, including "last seen" markers.
+- Images found online go in `media_urls`; they're downloaded later, only if needed.
+
 ## What a plugin gets
 
 `self.ctx` is a `PluginContext` with:

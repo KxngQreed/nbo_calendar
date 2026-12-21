@@ -56,6 +56,12 @@ class Source(Plugin):
 
     kind: ClassVar[PluginKind] = "sources"
 
+    def __init__(self, ctx: PluginContext) -> None:
+        super().__init__(ctx)
+        #: Plain-English notes about things that went wrong (e.g. "a feed couldn't be read").
+        #: A source should note a problem and carry on rather than stop the whole collection.
+        self.problems: list[str] = []
+
     @abstractmethod
     def collect(self) -> Iterable[RawLead]: ...
 

@@ -35,14 +35,16 @@ def setup_logging(logs_dir: Path, process: str = "cli", console_level: str = "WA
     def console_sink(message: object) -> None:
         sys.stderr.write(mask(message))
 
-    logger.add(
-        console_sink,
-        level=console_level,
-        format="<dim>{time:HH:mm:ss}</dim> <level>{level: <8}</level> {message}",
-        colorize=sys.stderr.isatty(),
-        backtrace=False,
-        diagnose=False,  # never print variable values (they could hold secrets)
-    )
+    # Under pythonw.exe (the background listener on Windows) there is no console at all.
+    if sys.stderr is not None:
+        logger.add(
+            console_sink,
+            level=console_level,
+            format="<dim>{time:HH:mm:ss}</dim> <level>{level: <8}</level> {message}",
+            colorize=sys.stderr.isatty(),
+            backtrace=False,
+            diagnose=False,  # never print variable values (they could hold secrets)
+        )
 
     logs_dir.mkdir(parents=True, exist_ok=True)
     log_file = logs_dir / f"nbo-{process}.log"

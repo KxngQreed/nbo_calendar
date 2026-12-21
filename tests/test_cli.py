@@ -5,8 +5,10 @@ import sys
 import pytest
 from typer.testing import CliRunner
 
+from nbo import __version__
 from nbo.cli import app as cli_app
-from nbo.cli.setup_wizard import save_env, set_config_column
+from nbo.cli.setup_wizard import set_config_column
+from nbo.core.envfile import save_env
 from nbo.core.paths import Paths
 from nbo.core.settings import load_config, load_secrets
 
@@ -15,7 +17,7 @@ runner = CliRunner()
 
 def test_version() -> None:
     result = runner.invoke(cli_app.app, ["version"])
-    assert result.exit_code == 0 and "0.1.0" in result.output
+    assert result.exit_code == 0 and __version__ in result.output
 
 
 def test_status_on_fresh_install(paths: Paths) -> None:
@@ -122,3 +124,58 @@ def test_columns_command_applies_suggestions(
     columns = load_config(paths).notion.columns
     assert columns["lineup"] == "Line up" and columns["about"] == "Description"
     assert columns["source_link"] == "Source link"
+
+
+# ── Phase 2 commands ──────────────────────────────────────────────────────────
+
+
+def test_add_links_and_repeat(paths: Paths) -> None:
+    result = runner.invoke(cli_app.app, ["add", "https://example.com/gig?utm_source=x",
+                                         "instagram.com/reel/AB1", "--note", "Saturday"])
+    assert result.exit_code == 0, result.output
+    assert "Added 2 new" in result.output
+    again = runner.invoke(cli_app.app, ["add", "https://example.com/gig"])
+    assert "Added 0 new, 1 already saved" in again.output
+
+
+def test_add_dry_run_saves_nothing(paths: Paths) -> None:
+    result = runner.invoke(cli_app.app, ["add", "https://example.com/x", "--dry-run"])
+    assert "Would add 1 new" in result.output
+    from nbo.storage.db import Store
+    assert Store(paths.database).recent_leads() == []
+
+
+def test_add_missing_file_is_a_friendly_error(paths: Paths) -> None:
+    result = runner.invoke(cli_app.app, ["add", "no-such-poster.jpg"])
+    assert result.exit_code == 1
+    assert "Couldn't find" in result.output
+
+
+def test_add_asks_when_given_nothing(paths: Paths) -> None:
+    result = runner.invoke(cli_app.app, ["add"],
+                           input="https://example.com/a https://example.com/b\n\nFriday\n")
+    assert result.exit_code == 0, result.output
+    assert "Added 2 new" in result.output
+
+
+def test_collect_without_feeds_explains(paths: Paths) -> None:
+    result = runner.invoke(cli_app.app, ["collect"])
+    assert result.exit_code == 0
+    assert "No feeds or websites" in result.output
+
+
+def test_listener_status_when_stopped(paths: Paths) -> None:
+    result = runner.invoke(cli_app.app, ["listener", "status"])
+    assert result.exit_code == 0, result.output
+    assert "set up yet" in result.output
+    stop = runner.invoke(cli_app.app, ["listener", "stop"])
+    assert "wasn't running" in stop.output
+
+
+def test_status_shows_listener(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456:" + "A" * 35)
+    monkeypatch.setenv("TELEGRAM_GROUP_ID", "-100500")
+    listener = runner.invoke(cli_app.app, ["listener", "status"])
+    assert "not running" in listener.output
+    result = runner.invoke(cli_app.app, ["status"])
+    assert "Telegram listener" in result.output and "nbo listener start" in result.output

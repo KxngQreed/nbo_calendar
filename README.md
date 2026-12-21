@@ -6,8 +6,8 @@ Live In NBO gathers event announcements from Telegram, social media, websites, R
 reads them (even the text inside images and videos), files them into a shared Notion calendar, and
 prepares ready-to-post graphics for Instagram, newsletters and more. It covers the whole scene, mainstream and underground.
 
-> Status: in development (Phase 1 of 7). Available now: `nbo setup`, `nbo doctor`, `nbo status`, `nbo columns`.
-> The other commands below arrive in the next updates. Built for Nairobi, designed to grow to more cities.
+> Status: in development (Phase 2 of 7). Available now: `nbo setup`, `nbo doctor`, `nbo status`,
+> `nbo columns`, `nbo add`, `nbo collect` and `nbo listener`. Commands marked *(coming)* arrive in the next updates. Built for Nairobi, designed to grow to more cities.
 
 ---
 
@@ -88,12 +88,47 @@ nbo doctor
 ```
 You'll see a ✅ or ❌ next to each item, with instructions for anything that needs fixing.
 
-### 5. Run it
+### 5. Start the Telegram listener
+```bash
+nbo listener start
+```
+This keeps running in the background (no window) and saves everything the team sends the bot.
+Telegram only keeps messages for about **24 hours**, so start it again after the laptop restarts
+(automatic start at log-on comes in a later update). Check on it any time with `nbo listener status`.
+
+### 6. Run it
 ```bash
 nbo
 ```
 Running `nbo` on its own opens a simple menu. Pick a number and press Enter.
 On Windows you can also double-click **`Live In NBO.bat`**.
+
+## Sending events in
+
+**Telegram (the main way).** Share to the team group, or message the bot privately:
+- a link to an event post (Instagram, TikTok, X, Facebook, YouTube, a ticket site…)
+- a poster or video (photos sent as an album are kept together as one event)
+- a forwarded post, or a typed description (mention the bot or start with `/add` in the group)
+- reply `/add` to any message in the group to save that message
+
+In the group the bot reacts **👍** when it has saved something and **👌** if it already had it. Normal
+chat in the group is ignored. Files over 20 MB can't be downloaded by bots, so it will ask for the
+link instead. You can change the reactions to short messages, or silence, in `config.yaml`.
+
+**From the computer.** Links, posters, videos, PDFs, a `.txt` list of links, or a whole folder:
+```bash
+nbo add https://www.instagram.com/p/... poster.jpg "C:\Users\me\Desktop\Posters"
+```
+Each link or file becomes its own lead. Add `--together` if they're all about one event, and
+`--note "Saturday, 8pm"` to keep extra details with them. Just `nbo add` asks you step by step
+(you can drag files into the window).
+
+**Websites and RSS feeds.** List them in `config.yaml` (examples are in the file), then:
+```bash
+nbo collect
+```
+The same post shared twice, even as different links (`/reel/…` vs `/p/…`, with or without
+`?igsh=…`), is recognised and saved only once.
 
 ## Who can use the bot
 
@@ -115,18 +150,21 @@ Live In NBO fills in your existing columns: **Date** (the calendar uses this), *
 |---|---|
 | Open the menu | `nbo` |
 | Add a link or poster myself | `nbo add https://…` or `nbo add poster.jpg` |
-| Process everything now | `nbo run` |
-| Preview without changing anything | `nbo run --dry-run` |
+| Check websites and RSS feeds now | `nbo collect` |
+| Start / stop / check the Telegram bot | `nbo listener start` · `stop` · `status` |
+| Watch the bot work in this window | `nbo listener run` (Ctrl+C to stop) |
 | See what's happening | `nbo status` |
 | Check my Notion columns match | `nbo columns` |
-| Check uncertain events | `nbo review` |
-| Retry things that failed | `nbo retry` |
-| See this weekend's events | `nbo events --this-weekend` |
-| Make graphics for an audience | `nbo graphics --audience nightlife` |
-| Get the weekly digest | `nbo digest` |
-| Export to a spreadsheet or calendar | `nbo export --format csv` or `--format ics` |
+| Process everything now | `nbo run` *(coming)* |
+| Preview without changing anything | `nbo run --dry-run` *(coming)* |
+| Check uncertain events | `nbo review` *(coming)* |
+| Retry things that failed | `nbo retry` *(coming)* |
+| See this weekend's events | `nbo events --this-weekend` *(coming)* |
+| Make graphics for an audience | `nbo graphics --audience nightlife` *(coming)* |
+| Get the weekly digest | `nbo digest` *(coming)* |
+| Export to a spreadsheet or calendar | `nbo export --format csv` or `--format ics` *(coming)* |
 
-From Telegram, team members can also send the bot `/status`, `/upcoming`, `/review` and `/help`.
+From Telegram, team members can also send the bot `/status` and `/help` (`/upcoming` and `/review` are coming).
 
 ## Settings
 
@@ -191,11 +229,33 @@ To add one, see `docs/ADDING_A_PLUGIN.md`. Run tests with `pytest`. Secrets go i
 | Problem | Try |
 |---|---|
 | Something's not working | `nbo doctor` |
+| The bot doesn't react to messages | `nbo listener status`, then `nbo listener start` |
+| "Another program is already receiving this bot's messages" | The listener is already running (maybe on another computer). Run `nbo listener stop` there, or wait a minute and retry |
+| The bot only answers commands in the group | Message @BotFather → `/setprivacy` → your bot → **Disable**, then remove and re-add the bot to the group |
 | An event is missing | `nbo status`: it may be in **review** or **failed** |
 | An event has wrong details | Fix it in `nbo review` or directly in Notion |
 | Lots of failures | Check the latest file in `logs/` or send it to the maintainer |
 
 More help: `docs/TROUBLESHOOTING.md`
+
+## Updating to a new version
+
+From the project folder:
+```powershell
+git stash
+```
+```powershell
+git pull
+```
+```powershell
+git stash pop
+```
+```powershell
+uv pip install -e .
+```
+`git stash` sets aside your own edits to `config.yaml` (like your column names) so the update can
+come in, and `git stash pop` puts them back. If you're running the listener, run
+`nbo listener restart` afterwards so it uses the new version.
 
 ## Contributing and contact
 
@@ -220,7 +280,9 @@ uv run ruff check .
 uv run mypy
 ```
 
-Code layout: `src/nbo/core` (models, settings, plugin registry, health checks), `src/nbo/storage`
-(SQLite queue), `src/nbo/plugins` (one folder per plugin kind), `src/nbo/cli` (the `nbo` command).
+Code layout: `src/nbo/core` (models, settings, plugin registry, health checks, link cleaning and
+ingest), `src/nbo/storage` (SQLite queue, with versioned upgrades), `src/nbo/listener` (the Telegram
+listener and its start/stop control), `src/nbo/plugins` (one folder per plugin kind, e.g. the `rss`
+and `web` sources), `src/nbo/cli` (the `nbo` command).
 Optional: `pip install pre-commit` then `pre-commit install` to block secrets from being committed.
 

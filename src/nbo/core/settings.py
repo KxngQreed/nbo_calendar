@@ -131,8 +131,12 @@ class PipelineConfig(BaseModel):
     max_download_mb: int = Field(20, ge=1, le=200)
 
 
+def _default_sources() -> list[str]:
+    return ["rss", "web"]
+
+
 class PluginsConfig(BaseModel):
-    sources: list[str] = Field(default_factory=list)
+    sources: list[str] = Field(default_factory=_default_sources)
     extractors: list[str] = Field(default_factory=list)
     sinks: list[str] = Field(default_factory=lambda: ["jsonl"])
     renderers: list[str] = Field(default_factory=list)
@@ -176,6 +180,32 @@ class NotionConfig(BaseModel):
         return {**DEFAULT_COLUMNS, **{k: str(v) for k, v in value.items()}}
 
 
+class TelegramConfig(BaseModel):
+    #: How the bot answers in the team group: emoji reactions, short messages, or nothing.
+    #: In private chats it always replies with a message.
+    reply_in_group: Literal["reactions", "messages", "silent"] = "reactions"
+    #: Accept private messages from members of the team group.
+    allow_private_messages: bool = True
+
+
+class WebsiteConfig(BaseModel):
+    """A page to watch. With follow_links, links on it (e.g. event pages) become leads."""
+
+    url: str
+    follow_links: bool = False
+    max_links: int = Field(15, ge=1, le=100)
+    #: Only follow links whose address contains this text (e.g. "/events/").
+    link_contains: str | None = None
+
+    @field_validator("url")
+    @classmethod
+    def _http_url(cls, value: str) -> str:
+        value = value.strip()
+        if not re.match(r"https?://", value):
+            raise ValueError(f"'{value}' should start with https://")
+        return value
+
+
 class AppConfig(BaseModel):
     timezone: str = "Africa/Nairobi"
     schedule: ScheduleConfig = Field(default_factory=ScheduleConfig)
@@ -183,8 +213,26 @@ class AppConfig(BaseModel):
     pipeline: PipelineConfig = Field(default_factory=PipelineConfig)
     plugins: PluginsConfig = Field(default_factory=PluginsConfig)
     notion: NotionConfig = Field(default_factory=NotionConfig)
+    telegram: TelegramConfig = Field(default_factory=TelegramConfig)
     rss_feeds: list[str] = Field(default_factory=list)
-    websites: list[str] = Field(default_factory=list)
+    #: RSS items older than this are skipped (old news is rarely about upcoming events).
+    rss_max_age_days: int = Field(21, ge=1, le=365)
+    websites: list[WebsiteConfig] = Field(default_factory=list)
+
+    @field_validator("rss_feeds", mode="before")
+    @classmethod
+    def _feeds_list(cls, value: object) -> object:
+        return [] if value is None else value
+
+    @field_validator("websites", mode="before")
+    @classmethod
+    def _website_strings(cls, value: object) -> object:
+        """Each website can be just a link, or a link with options."""
+        if value is None:
+            return []
+        if isinstance(value, list):
+            return [{"url": item} if isinstance(item, str) else item for item in value]
+        return value
 
     @field_validator("timezone")
     @classmethod

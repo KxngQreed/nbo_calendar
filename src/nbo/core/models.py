@@ -9,6 +9,7 @@ import unicodedata
 import uuid
 from datetime import UTC, date, datetime
 from enum import StrEnum
+from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -207,6 +208,15 @@ def find_urls(text: str | None) -> list[str]:
     return list(dict.fromkeys(urls))
 
 
+def file_fingerprint(path: str | Path) -> str:
+    """A short hash of a file's bytes: the same poster saved twice gets the same fingerprint."""
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()[:24]
+
+
 class RawLead(BaseModel):
     """Something that might describe an event: a message, link, poster or video."""
 
@@ -219,6 +229,12 @@ class RawLead(BaseModel):
     text: str = ""
     urls: list[str] = Field(default_factory=list)
     file_paths: list[str] = Field(default_factory=list)
+    #: What identifies each file regardless of where it's saved (Telegram's file ID or a hash).
+    file_fingerprints: list[str] = Field(default_factory=list)
+    #: Images or videos found online (e.g. in an RSS item), downloaded later if needed.
+    media_urls: list[str] = Field(default_factory=list)
+    #: Groups messages that belong together (e.g. the photos of one Telegram album).
+    external_key: str | None = None
     state: LeadState = LeadState.PENDING
     attempts: int = 0
     last_error: str | None = None
@@ -226,12 +242,18 @@ class RawLead(BaseModel):
 
     @property
     def content_hash(self) -> str:
-        """Same links, files and text = same lead, so a repeat forward isn't processed twice."""
+        """Same links, files and text = same lead, so a repeat forward isn't processed twice.
+
+        Links should already be normalised (see nbo.core.urls). Text only counts when there
+        are no links or files, so the same link with a different comment is still a repeat.
+        """
+        files = sorted(self.file_fingerprints) or sorted(self.file_paths)
         payload = json.dumps(
             {
                 "urls": sorted(self.urls),
-                "files": sorted(self.file_paths),
-                "text": normalize_text(self.text) if not self.urls else "",
+                "files": files,
+                "key": self.external_key or "",
+                "text": normalize_text(self.text) if not (self.urls or files) else "",
             },
             sort_keys=True,
         )
@@ -239,4 +261,4 @@ class RawLead(BaseModel):
 
     @property
     def is_empty(self) -> bool:
-        return not (self.text.strip() or self.urls or self.file_paths)
+        return not (self.text.strip() or self.urls or self.file_paths or self.media_urls)

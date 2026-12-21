@@ -25,7 +25,7 @@ pipeline:
 # Which plugins are switched on. Adding a plugin = adding its name to a list.
 # See docs/ADDING_A_PLUGIN.md. Run `nbo doctor` to see every available plugin.
 plugins:
-  sources: []
+  sources: [rss, web]          # the Telegram bot runs separately: `nbo listener start`
   extractors: []
   sinks: [jsonl]
   renderers: []
@@ -56,6 +56,23 @@ notion:
     event_id: Event ID
     platform: Platform
 
-# Websites and RSS feeds to check for events (used from Phase 2).
+# The Telegram bot (`nbo listener start`).
+telegram:
+  reply_in_group: reactions      # reactions (👍 = saved, 👌 = already had it), messages, or silent
+  allow_private_messages: true   # team-group members can also message the bot directly
+
+# RSS feeds to check for events, one link per line, e.g.
+#   rss_feeds:
+#     - https://example.com/events/feed
 rss_feeds: []
+rss_max_age_days: 21             # skip feed items older than this
+
+# Websites to check for events. Either just the link (the page itself is read whenever
+# it changes) or a link with options (each event link on the page becomes its own lead):
+#   websites:
+#     - https://example.com/whats-on
+#     - url: https://example.com/events
+#       follow_links: true
+#       link_contains: /events/   # only links containing this text
+#       max_links: 15
 websites: []

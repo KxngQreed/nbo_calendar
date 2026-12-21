@@ -1,6 +1,6 @@
 [project]
 name = "live-in-nbo"
-version = "0.1.0"
+version = "0.2.0"
 description = "Collects Nairobi event announcements, extracts structured events and stores them in Notion."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -15,6 +15,9 @@ dependencies = [
     "httpx>=0.27",
     "anthropic>=0.40",
     "tzdata>=2024.1",  # Windows has no built-in timezone database
+    "feedparser>=6.0",
+    "beautifulsoup4>=4.12",
+    "psutil>=5.9",  # to check on and stop the background Telegram listener
 ]
 
 [project.optional-dependencies]

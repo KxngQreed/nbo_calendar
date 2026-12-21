@@ -19,7 +19,18 @@ from typing import Any
 from nbo.core.models import Event, LeadState, RawLead, utcnow
 from nbo.utils.masking import mask
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+# Each step upgrades an existing database by one version. Never edit a step once released:
+# add a new one instead, so every laptop's database upgrades the same way.
+_MIGRATIONS: dict[int, list[str]] = {
+    2: [
+        "ALTER TABLE leads ADD COLUMN file_fingerprints TEXT NOT NULL DEFAULT '[]'",
+        "ALTER TABLE leads ADD COLUMN media_urls TEXT NOT NULL DEFAULT '[]'",
+        "ALTER TABLE leads ADD COLUMN external_key TEXT",
+        "CREATE INDEX IF NOT EXISTS idx_leads_external_key ON leads(external_key)",
+    ],
+}
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -123,11 +134,22 @@ class Store:
         try:
             conn.execute("PRAGMA journal_mode = WAL")
             conn.executescript(_SCHEMA)
-            conn.execute(
-                "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)",
-                (str(SCHEMA_VERSION),),
-            )
+            conn.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', '1')")
             conn.commit()
+            row = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
+            version = int(row[0])
+            for target in range(version + 1, SCHEMA_VERSION + 1):
+                conn.execute("BEGIN")  # each upgrade step is all-or-nothing
+                try:
+                    for statement in _MIGRATIONS[target]:
+                        conn.execute(statement)
+                    conn.execute(
+                        "UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(target),)
+                    )
+                    conn.execute("COMMIT")
+                except BaseException:
+                    conn.execute("ROLLBACK")
+                    raise
         finally:
             conn.close()
 
@@ -140,8 +162,9 @@ class Store:
             cursor = conn.execute(
                 """INSERT OR IGNORE INTO leads
                    (id, content_hash, received_at, source, platform, sender_id, chat_id, text,
-                    urls, file_paths, state, attempts, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)""",
+                    urls, file_paths, file_fingerprints, media_urls, external_key, state,
+                    attempts, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)""",
                 (
                     lead.id,
                     lead.content_hash,
@@ -153,11 +176,71 @@ class Store:
                     lead.text,
                     json.dumps(lead.urls),
                     json.dumps(lead.file_paths),
+                    json.dumps(lead.file_fingerprints),
+                    json.dumps(lead.media_urls),
+                    lead.external_key,
                     LeadState.PENDING.value,
                     now,
                 ),
             )
             return cursor.rowcount == 1
+
+    def has_lead(self, lead: RawLead) -> bool:
+        """Is the same content already queued (or already processed)?"""
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM leads WHERE content_hash = ?", (lead.content_hash,)
+            ).fetchone()
+        return row is not None
+
+    def extend_lead(
+        self,
+        external_key: str,
+        *,
+        text: str = "",
+        urls: list[str] | None = None,
+        file_paths: list[str] | None = None,
+        file_fingerprints: list[str] | None = None,
+    ) -> bool:
+        """Add more files/links/text to a still-pending lead (e.g. the next photo of an album).
+
+        Returns False if there is no pending lead with that key.
+        """
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM leads WHERE external_key = ? AND state = ? LIMIT 1",
+                (external_key, LeadState.PENDING.value),
+            ).fetchone()
+            if row is None:
+                return False
+
+            def merged(column: str, extra: list[str] | None) -> str:
+                values = json.loads(row[column])
+                return json.dumps(values + [v for v in extra or [] if v not in values])
+
+            new_text = row["text"]
+            if text and text not in new_text:
+                new_text = f"{new_text}\n\n{text}".strip()
+            conn.execute(
+                """UPDATE leads SET text = ?, urls = ?, file_paths = ?, file_fingerprints = ?,
+                   updated_at = ? WHERE id = ?""",
+                (
+                    new_text,
+                    merged("urls", urls),
+                    merged("file_paths", file_paths),
+                    merged("file_fingerprints", file_fingerprints),
+                    _iso(utcnow()),
+                    row["id"],
+                ),
+            )
+            return True
+
+    def recent_leads(self, limit: int = 20) -> list[RawLead]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM leads ORDER BY received_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [self._row_to_lead(row) for row in rows]
 
     def claim_next(self) -> RawLead | None:
         """Take the oldest pending lead and mark it processing, so no other worker takes it."""
@@ -254,6 +337,9 @@ class Store:
             text=row["text"],
             urls=json.loads(row["urls"]),
             file_paths=json.loads(row["file_paths"]),
+            file_fingerprints=json.loads(row["file_fingerprints"]),
+            media_urls=json.loads(row["media_urls"]),
+            external_key=row["external_key"],
             state=LeadState(row["state"]),
             attempts=row["attempts"],
             last_error=row["last_error"],

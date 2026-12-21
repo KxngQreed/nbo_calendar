@@ -12,6 +12,14 @@ from rich.prompt import Prompt
 from nbo import __version__
 from nbo.cli import ui
 from nbo.cli.doctor import run_doctor
+from nbo.cli.ingest_cmds import (
+    run_add,
+    run_collect_screen,
+    run_listener_foreground,
+    run_listener_start,
+    run_listener_status,
+    run_listener_stop,
+)
 from nbo.cli.setup_wizard import run_columns, run_setup
 from nbo.cli.status import run_status
 from nbo.core.errors import NboError
@@ -63,6 +71,65 @@ def status() -> None:
 
 
 @app.command()
+def add(
+    items: list[str] = typer.Argument(  # noqa: B008
+        None, help="Links, posters, videos, .txt files or folders.", show_default=False),
+    note: str = typer.Option("", "--note", "-n", help="Extra details to keep with them."),
+    together: bool = typer.Option(
+        False, "--together", "-t", help="Everything given is about ONE event."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show what would be added."),
+) -> None:
+    """Add event links, posters or videos to the queue. With nothing given, it asks."""
+    run_add(items or [], note=note, together=together, dry_run=dry_run)
+
+
+@app.command()
+def collect(
+    dry_run: bool = typer.Option(False, "--dry-run", help="Check, but don't queue anything."),
+) -> None:
+    """Check the RSS feeds and websites in config.yaml for new events."""
+    run_collect_screen(dry_run=dry_run)
+
+
+listener_app = typer.Typer(
+    help="The Telegram bot listener, which saves what the team sends the bot.",
+    no_args_is_help=True,
+)
+app.add_typer(listener_app, name="listener")
+
+
+@listener_app.command("start")
+def listener_start() -> None:
+    """Start listening in the background (keeps running after you close the window)."""
+    run_listener_start()
+
+
+@listener_app.command("stop")
+def listener_stop() -> None:
+    """Stop the background listener."""
+    run_listener_stop()
+
+
+@listener_app.command("restart")
+def listener_restart() -> None:
+    """Stop and start the background listener."""
+    run_listener_stop()
+    run_listener_start()
+
+
+@listener_app.command("status")
+def listener_status() -> None:
+    """Is the listener running?"""
+    run_listener_status()
+
+
+@listener_app.command("run")
+def listener_run() -> None:
+    """Listen in this window until Ctrl+C (useful to watch what it does)."""
+    run_listener_foreground()
+
+
+@app.command()
 def version() -> None:
     """Show the version number."""
     ui.console.print(f"Live In NBO {__version__}")
@@ -72,14 +139,31 @@ def version() -> None:
 
 MenuItem = tuple[str, str, Callable[[], object]]
 
+def _listener_menu() -> None:
+    from nbo.core.settings import Settings
+    from nbo.listener import control
+
+    settings = Settings.load()
+    settings.paths.ensure()
+    if control.state(settings).running:
+        run_listener_status()
+        if Prompt.ask("\n  Stop it?", choices=["y", "n"], default="n") == "y":
+            run_listener_stop()
+    else:
+        run_listener_start()
+
+
 MENU: list[MenuItem] = [
-    ("1", "Set up or change keys", run_setup),
-    ("2", "Health check", lambda: run_doctor(online=True)),
-    ("3", "Status", run_status),
-    ("4", "Check Notion columns", run_columns),
+    ("1", "Add links or posters", lambda: run_add([])),
+    ("2", "Collect from websites and feeds", run_collect_screen),
+    ("3", "Telegram listener (start / stop)", _listener_menu),
+    ("4", "Status", run_status),
+    ("5", "Health check", lambda: run_doctor(online=True)),
+    ("6", "Set up or change keys", run_setup),
+    ("7", "Check Notion columns", run_columns),
 ]
 
-COMING_SOON = ["Add links", "Run the pipeline", "Review events", "Graphics and digest"]
+COMING_SOON = ["Run the pipeline", "Review events", "Graphics and digest"]
 
 
 def run_menu() -> None:

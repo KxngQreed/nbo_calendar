@@ -51,6 +51,8 @@ def run_status() -> None:
         queue.add_row(text, f"[{style}]{value}[/]" if style and value else str(value))
     ui.console.print(queue)
 
+    _listener_section(settings, store)
+
     # Events
     upcoming = store.upcoming_event_count()
     review = store.event_status_counts().get("needs_review", 0)
@@ -92,3 +94,21 @@ def run_status() -> None:
         ui.hint("Run `nbo setup`.")
     else:
         ui.ok("All keys are saved. Run `nbo doctor` to test the connections.")
+
+
+def _listener_section(settings: Settings, store: Store) -> None:
+    from nbo.listener import control
+
+    ui.heading("Telegram listener")
+    if settings.secrets.missing("telegram_bot_token", "telegram_group_id"):
+        ui.console.print("  [dim]Not set up yet (run `nbo setup`).[/]")
+        return
+    listener = control.state(settings, store)
+    if not listener.running:
+        ui.warn("Not running: messages sent to the bot aren't being saved.")
+        ui.hint("Run `nbo listener start` (Telegram keeps messages for about 24 hours).")
+    elif listener.stale:
+        ui.warn("Running, but it hasn't reached Telegram in the last few minutes.")
+        ui.hint("Check the internet connection, or run `nbo listener restart`.")
+    else:
+        ui.ok(f"Running (started {ui.ago(listener.started_at)}).")
